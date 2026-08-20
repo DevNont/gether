@@ -26,6 +26,26 @@ data class ExpenseDto(
     val createdBy: String = "",
 )
 
+/**
+ * Every [ExpenseDto] field a save owns — i.e. all of them except `slipUrls`, which is
+ * server-owned and only touched through arrayUnion/arrayRemove. Used as the field mask of
+ * SetOptions.mergeFields so an upsert cannot overwrite a slip another device just attached.
+ * ExpenseUpsertFieldsTest fails if a new DTO field is not listed here.
+ */
+internal val EXPENSE_UPSERT_FIELDS =
+    listOf(
+        "title",
+        "category",
+        "totalAmount",
+        "paidByMemberId",
+        "date",
+        "time",
+        "splitMode",
+        "shares",
+        "note",
+        "createdBy",
+    )
+
 data class ShareDto(
     val memberId: String = "",
     val amount: Long = 0,

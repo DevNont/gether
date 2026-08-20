@@ -7,14 +7,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import com.triptogether.core.domain.model.Member
 import com.triptogether.core.domain.model.SplitMode
 import org.junit.Rule
 import org.junit.Test
+import java.nio.ByteBuffer
 
 /**
  * M4.8 — the unequal (EXACT) split flow: save stays disabled while the shares
@@ -48,6 +51,7 @@ class ExpenseEditorFlowTest {
                         onTotalChange = { state = state.copy(totalInput = it) },
                         onPaidByChange = { state = state.copy(paidByMemberId = it) },
                         onDateChange = { state = state.copy(date = it) },
+                        onTimeChange = { state = state.copy(time = it) },
                         onSplitModeChange = { state = state.copy(splitMode = it) },
                         onMemberToggle = { id ->
                             state =
@@ -91,6 +95,14 @@ class ExpenseEditorFlowTest {
                                 )
                         },
                         onApplyServiceCharge = {},
+                        onOpenCamera = { state = state.copy(isCameraOpen = true) },
+                        onCloseCamera = { state = state.copy(isCameraOpen = false) },
+                        onPickSlips = {},
+                        onSlipCaptured = { _, _ -> },
+                        onSlipRemove = { id ->
+                            state = state.copy(slips = state.slips.filterNot { it.id == id })
+                        },
+                        onSlipRetry = {},
                         onSave = {},
                         onBack = {},
                     ),
@@ -139,4 +151,65 @@ class ExpenseEditorFlowTest {
         // Remainder 950 goes to m3; the bill balances and save unlocks.
         composeRule.onNodeWithTag("expense_save").assertIsEnabled()
     }
+
+    @Test
+    fun slipStripShowsOnlyAddTilesWhenThereAreNoSlips() {
+        launchEditor(exactState())
+
+        composeRule.onNodeWithTag("slip_add_camera").assertIsEnabled()
+        composeRule.onNodeWithTag("slip_add_gallery").assertIsEnabled()
+        composeRule.onNodeWithTag("slip_item_s1").assertDoesNotExist()
+    }
+
+    @Test
+    fun stagedAndUploadedSlipsShareTheSameRow() {
+        launchEditor(exactState().copy(slips = listOf(stagedSlip("s1"), uploadedSlip("s2"))))
+
+        composeRule.onNodeWithTag("slip_item_s1").assertExists()
+        composeRule.onNodeWithTag("slip_item_s2").assertExists()
+    }
+
+    @Test
+    fun longPressingASlipRemovesItAfterConfirmation() {
+        launchEditor(exactState().copy(slips = listOf(stagedSlip("s1"))))
+
+        composeRule.onNodeWithTag("slip_item_s1").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("slip_delete_confirm").performClick()
+
+        composeRule.onNodeWithTag("slip_item_s1").assertDoesNotExist()
+    }
+
+    @Test
+    fun addTilesAreDisabledAtTheSlipLimit() {
+        val full = (1..MAX_SLIPS).map { stagedSlip("s$it") }
+        launchEditor(exactState().copy(slips = full))
+
+        composeRule.onNodeWithTag("slip_add_camera").assertIsNotEnabled()
+        composeRule.onNodeWithTag("slip_add_gallery").assertIsNotEnabled()
+    }
+
+    @Test
+    fun saveIsDisabledWhileAPhotoIsStillBeingCompressed() {
+        launchEditor(balancedState().copy(isCompressing = true))
+
+        composeRule.onNodeWithTag("expense_save").assertIsNotEnabled()
+    }
+
+    /** Keeps the suite runnable on a camera-less emulator: the overlay must stay uncomposed. */
+    @Test
+    fun cameraOverlayIsAbsentWhileClosed() {
+        launchEditor(exactState())
+
+        composeRule.onNodeWithTag("camera_overlay").assertDoesNotExist()
+    }
+
+    private fun stagedSlip(id: String) = SlipItem(id, ByteBuffer.wrap(byteArrayOf(1, 2, 3)), SlipStatus.STAGED)
+
+    private fun uploadedSlip(id: String) = SlipItem(id, "https://example.invalid/$id.jpg", SlipStatus.UPLOADED)
+
+    private fun balancedState() =
+        exactState().copy(
+            totalInput = "300.00",
+            rows = members.map { MemberSplitRow(member = it, amountInput = "100") },
+        )
 }

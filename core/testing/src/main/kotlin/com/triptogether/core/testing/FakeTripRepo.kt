@@ -9,11 +9,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 
-/** In-memory [TripRepository]: members come from the given state flow, writes succeed as no-ops. */
-class FakeTripRepo(private val members: MutableStateFlow<List<Member>>) : TripRepository {
+/**
+ * In-memory [TripRepository]: members come from the given state flow, writes succeed as no-ops.
+ * Pass [trip] when the caller waits on observeTrip — a null one never emits past filterNotNull.
+ */
+class FakeTripRepo(
+    private val members: MutableStateFlow<List<Member>>,
+    private val trip: Trip? = null,
+) : TripRepository {
     override fun observeTrips(userId: String): Flow<List<Trip>> = flowOf(emptyList())
 
-    override fun observeTrip(tripId: String): Flow<Trip?> = flowOf(null)
+    override fun observeTrip(tripId: String): Flow<Trip?> = flowOf(trip)
 
     override fun observeMembers(tripId: String): Flow<List<Member>> = members
 

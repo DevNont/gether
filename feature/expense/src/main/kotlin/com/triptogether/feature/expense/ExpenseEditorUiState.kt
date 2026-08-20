@@ -24,6 +24,25 @@ data class MemberSplitRow(
     val isInvalid: Boolean get() = amountInput.isNotBlank() && Money.parse(amountInput.trim()) == null
 }
 
+/** Cap on slips per bill: enough for a split receipt, few enough to stay one scrollable row. */
+internal const val MAX_SLIPS = 5
+
+enum class SlipStatus { STAGED, UPLOADING, UPLOADED, FAILED }
+
+/**
+ * One slip in the editor. [model] goes straight to Coil: a ByteBuffer for a photo staged
+ * locally, a String URL for one already in Storage. The compressed bytes deliberately live in
+ * the ViewModel instead of here — a ByteArray in a data class gives reference-based equals,
+ * which silently breaks StateFlow conflation and LazyRow key stability.
+ *
+ * Staged slips do not survive process death; they are far too large for SavedStateHandle.
+ */
+data class SlipItem(
+    val id: String,
+    val model: Any,
+    val status: SlipStatus,
+)
+
 data class ExpenseEditorUiState(
     val isLoading: Boolean = true,
     val title: String = "",
@@ -38,8 +57,16 @@ data class ExpenseEditorUiState(
     val isSaving: Boolean = false,
     /** First day of the trip; a bill dated before it is a prepaid expense. */
     val tripStart: LocalDate? = null,
+    val slips: List<SlipItem> = emptyList(),
+    val isCameraOpen: Boolean = false,
+    /** A captured or picked photo is being decoded and re-encoded off the main thread. */
+    val isCompressing: Boolean = false,
 ) {
     val isPrepaid: Boolean get() = date != null && tripStart != null && date < tripStart
+
+    val canAddSlip: Boolean get() = slips.size < MAX_SLIPS && !isCompressing
+
+    val hasFailedSlips: Boolean get() = slips.any { it.status == SlipStatus.FAILED }
 
     val total: Money?
         get() =
@@ -83,7 +110,9 @@ data class ExpenseEditorUiState(
     val canSave: Boolean
         get() {
             val total = total ?: return false
-            if (title.isBlank() || total.isNegative || isSaving) return false
+            // isCompressing blocks the save so it cannot race a photo still being encoded.
+            if (isSaving || isCompressing) return false
+            if (title.isBlank() || total.isNegative) return false
             if (paidByMemberId == null || date == null) return false
             if (selectedRows.isEmpty()) return false
             return when (splitMode) {

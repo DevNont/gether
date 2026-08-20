@@ -1,13 +1,27 @@
 package com.triptogether.feature.expense
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -16,10 +30,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -50,22 +68,31 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.triptogether.core.domain.model.ExpenseCategory
 import com.triptogether.core.domain.model.Member
 import com.triptogether.core.domain.model.Money
 import com.triptogether.core.domain.model.SplitMode
 import com.triptogether.core.ui.theme.TripTogetherTheme
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -86,6 +113,7 @@ fun ExpenseEditorScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -95,6 +123,34 @@ fun ExpenseEditorScreen(
                     snackbarHostState.showSnackbar(context.getString(event.messageResId))
             }
         }
+    }
+
+    // The system photo picker needs no permission on any supported API level.
+    val pickLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(MAX_SLIPS),
+        ) { uris -> if (uris.isNotEmpty()) viewModel.onSlipsPicked(uris) }
+
+    // Ask for the camera when the user actually reaches for it, never on screen entry.
+    // A denial degrades to the gallery instead of blocking the save (cf. MeetupScreen).
+    val cameraPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                viewModel.onOpenCamera()
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        context.getString(R.string.expense_editor_camera_denied),
+                    )
+                }
+            }
+        }
+
+    val requestCamera = {
+        val granted =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        if (granted) viewModel.onOpenCamera() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     ExpenseEditorContent(
@@ -114,6 +170,12 @@ fun ExpenseEditorScreen(
                 onWeightChange = viewModel::onWeightChange,
                 onDistributeRemainder = viewModel::distributeRemainder,
                 onApplyServiceCharge = viewModel::applyServiceCharge,
+                onOpenCamera = requestCamera,
+                onCloseCamera = viewModel::onCloseCamera,
+                onPickSlips = { pickLauncher.launch(PickVisualMediaRequest(ImageOnly)) },
+                onSlipCaptured = viewModel::onSlipCaptured,
+                onSlipRemove = viewModel::onSlipRemove,
+                onSlipRetry = viewModel::onSlipRetry,
                 onSave = viewModel::save,
                 onBack = onBack,
             ),
@@ -135,6 +197,12 @@ data class ExpenseEditorCallbacks(
     val onWeightChange: (String, Int) -> Unit,
     val onDistributeRemainder: () -> Unit,
     val onApplyServiceCharge: () -> Unit,
+    val onOpenCamera: () -> Unit,
+    val onCloseCamera: () -> Unit,
+    val onPickSlips: () -> Unit,
+    val onSlipCaptured: (ByteArray, Int) -> Unit,
+    val onSlipRemove: (String) -> Unit,
+    val onSlipRetry: (String) -> Unit,
     val onSave: () -> Unit,
     val onBack: () -> Unit,
 )
@@ -142,6 +210,27 @@ data class ExpenseEditorCallbacks(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExpenseEditorContent(
+    uiState: ExpenseEditorUiState,
+    snackbarHostState: SnackbarHostState,
+    callbacks: ExpenseEditorCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        EditorForm(uiState = uiState, snackbarHostState = snackbarHostState, callbacks = callbacks)
+        if (uiState.isCameraOpen) {
+            SlipCameraOverlay(
+                onCaptured = callbacks.onSlipCaptured,
+                onClose = callbacks.onCloseCamera,
+                modifier = Modifier.fillMaxSize().testTag("camera_overlay"),
+            )
+        }
+    }
+    BackHandler(enabled = uiState.isCameraOpen, onBack = callbacks.onCloseCamera)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorForm(
     uiState: ExpenseEditorUiState,
     snackbarHostState: SnackbarHostState,
     callbacks: ExpenseEditorCallbacks,
@@ -251,7 +340,14 @@ internal fun ExpenseEditorContent(
             if (uiState.splitMode == SplitMode.EXACT) {
                 ExactModeFooter(uiState = uiState, callbacks = callbacks)
             }
-            // Slip capture (CameraX + Storage) arrives with M4.6 once the Blaze bucket exists.
+            SlipStrip(
+                slips = uiState.slips,
+                canAdd = uiState.canAddSlip,
+                onCamera = callbacks.onOpenCamera,
+                onGallery = callbacks.onPickSlips,
+                onRemove = callbacks.onSlipRemove,
+                onRetry = callbacks.onSlipRetry,
+            )
             Button(
                 onClick = callbacks.onSave,
                 enabled = uiState.canSave,
@@ -424,6 +520,168 @@ private fun TimeField(
         )
     }
 }
+
+/**
+ * Attached slips plus the two add tiles, in one scrollable row. Two tiles rather than a single
+ * "+" with a chooser: the repo has no bottom-sheet precedent and a dialog for two options is
+ * heavier than the choice deserves.
+ */
+@Composable
+private fun SlipStrip(
+    slips: List<SlipItem>,
+    canAdd: Boolean,
+    onCamera: () -> Unit,
+    onGallery: () -> Unit,
+    onRemove: (String) -> Unit,
+    onRetry: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
+    var viewing by remember { mutableStateOf<SlipItem?>(null) }
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(R.string.expense_editor_slips),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.testTag("slip_strip"),
+            ) {
+                item {
+                    AddSlipTile(
+                        icon = Icons.Default.PhotoCamera,
+                        label = stringResource(R.string.expense_editor_slip_add_camera),
+                        enabled = canAdd,
+                        onClick = onCamera,
+                        modifier = Modifier.testTag("slip_add_camera"),
+                    )
+                }
+                item {
+                    AddSlipTile(
+                        icon = Icons.Default.PhotoLibrary,
+                        label = stringResource(R.string.expense_editor_slip_add_gallery),
+                        enabled = canAdd,
+                        onClick = onGallery,
+                        modifier = Modifier.testTag("slip_add_gallery"),
+                    )
+                }
+                items(slips, key = { it.id }) { slip ->
+                    SlipThumbnail(
+                        slip = slip,
+                        onClick = {
+                            if (slip.status == SlipStatus.FAILED) onRetry(slip.id) else viewing = slip
+                        },
+                        onLongClick = { pendingDelete = slip.id },
+                        modifier = Modifier.testTag("slip_item_${slip.id}"),
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.expense_editor_slip_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    pendingDelete?.let { id ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.expense_editor_slip_delete_title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemove(id)
+                        pendingDelete = null
+                    },
+                    modifier = Modifier.testTag("slip_delete_confirm"),
+                ) { Text(stringResource(R.string.expense_editor_slip_delete_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(stringResource(R.string.expense_detail_cancel))
+                }
+            },
+        )
+    }
+    viewing?.let { slip ->
+        SlipViewerDialog(model = slip.model, onDismiss = { viewing = null })
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SlipThumbnail(
+    slip: SlipItem,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .size(SLIP_THUMBNAIL_DP.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onLongClickLabel = stringResource(R.string.expense_editor_slip_delete_confirm),
+                ),
+    ) {
+        AsyncImage(
+            model =
+                ImageRequest.Builder(LocalContext.current)
+                    .data(slip.model)
+                    // Coil keys a ByteBuffer by toString(), which encodes position/limit/capacity
+                    // rather than content — two slips of equal length would share a thumbnail.
+                    .memoryCacheKey(slip.id)
+                    .diskCachePolicy(CachePolicy.DISABLED)
+                    .build(),
+            contentDescription = stringResource(R.string.expense_editor_slip_thumbnail),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        when (slip.status) {
+            SlipStatus.UPLOADING ->
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            SlipStatus.FAILED ->
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = stringResource(R.string.expense_editor_slip_failed),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            SlipStatus.STAGED, SlipStatus.UPLOADED -> Unit
+        }
+    }
+}
+
+@Composable
+private fun AddSlipTile(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(4.dp),
+        modifier = modifier.size(SLIP_THUMBNAIL_DP.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(imageVector = icon, contentDescription = null)
+            Text(text = label, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+private const val SLIP_THUMBNAIL_DP = 96
 
 private const val DEFAULT_PICKER_HOUR = 9
 
@@ -622,9 +880,51 @@ private fun ExpenseEditorContentPreview() {
                     onWeightChange = { _, _ -> },
                     onDistributeRemainder = {},
                     onApplyServiceCharge = {},
+                    onOpenCamera = {},
+                    onCloseCamera = {},
+                    onPickSlips = {},
+                    onSlipCaptured = { _, _ -> },
+                    onSlipRemove = {},
+                    onSlipRetry = {},
                     onSave = {},
                     onBack = {},
                 ),
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SlipStripEmptyPreview() {
+    TripTogetherTheme {
+        SlipStrip(
+            slips = emptyList(),
+            canAdd = true,
+            onCamera = {},
+            onGallery = {},
+            onRemove = {},
+            onRetry = {},
+        )
+    }
+}
+
+/** Remote images do not resolve in the IDE preview; this is here for the status chrome. */
+@Preview(showBackground = true)
+@Composable
+private fun SlipStripPreview() {
+    TripTogetherTheme {
+        SlipStrip(
+            slips =
+                listOf(
+                    SlipItem("s1", "https://example.invalid/a.jpg", SlipStatus.UPLOADED),
+                    SlipItem("s2", "https://example.invalid/b.jpg", SlipStatus.UPLOADING),
+                    SlipItem("s3", "https://example.invalid/c.jpg", SlipStatus.FAILED),
+                ),
+            canAdd = true,
+            onCamera = {},
+            onGallery = {},
+            onRemove = {},
+            onRetry = {},
         )
     }
 }
