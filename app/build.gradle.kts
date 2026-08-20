@@ -42,8 +42,16 @@ android {
         }
     }
 
+    // Opt-in Firebase emulator switch: pass -PuseFirebaseEmulator=true on a debug build.
+    // Off by default, so a plain debug build keeps hitting the real project.
+    val useFirebaseEmulator = (project.findProperty("useFirebaseEmulator") as String?) ?: "false"
+
     buildTypes {
+        debug {
+            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", useFirebaseEmulator)
+        }
         release {
+            buildConfigField("boolean", "USE_FIREBASE_EMULATOR", "false")
             // R8 on, with keep rules for the reflection-mapped Firestore DTOs.
             isMinifyEnabled = true
             proguardFiles(
