@@ -93,4 +93,11 @@
     <string name="overview_guest_cancel">ยกเลิก</string>
     <string name="overview_guest_added">เพิ่มสมาชิกแล้ว</string>
     <string name="overview_guest_tag">(guest)</string>
+    <string name="overview_remove_member">ลบ %1$s ออกจากทริป</string>
+    <string name="overview_remove_member_confirm_title">ลบ %1$s ออกจากทริป?</string>
+    <string name="overview_remove_member_confirm_text">คนนี้จะไม่เห็นทริปนี้อีก ลบได้เฉพาะคนที่ยังไม่มีบิลหรือรายการโอนผูกอยู่</string>
+    <string name="overview_remove_member_confirm">ลบออก</string>
+    <string name="overview_member_removed">ลบสมาชิกแล้ว</string>
+    <string name="overview_remove_member_error">ลบสมาชิกไม่สำเร็จ ลองใหม่อีกครั้ง</string>
+    <string name="overview_remove_member_has_records">ลบไม่ได้ คนนี้ยังมีบิลหรือรายการโอนผูกอยู่</string>
 </resources>

@@ -4,7 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.triptogether.core.domain.model.Member
+import com.triptogether.core.domain.model.MemberRole
 import com.triptogether.core.domain.repository.AuthRepository
+import com.triptogether.core.domain.repository.MemberHasMoneyRecordsException
 import com.triptogether.core.domain.repository.TripRepository
 import com.triptogether.feature.trip.navigation.TripOverviewRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -103,6 +106,27 @@ class TripOverviewViewModel
                 tripRepository.addGuestMember(route.tripId, trimmed)
                     .onSuccess { _events.send(TripOverviewEvent.Message(R.string.overview_guest_added)) }
                     .onFailure { _events.send(TripOverviewEvent.Message(R.string.overview_add_guest_error)) }
+            }
+        }
+
+        /**
+         * US-07 — owner removes a member. The repository refuses while the member is on
+         * any bill or settlement; that case gets its own message so the owner knows why.
+         */
+        fun removeMember(member: Member) {
+            if (!uiState.value.isOwner || member.role == MemberRole.OWNER) return
+            viewModelScope.launch {
+                tripRepository.removeMember(route.tripId, member.id)
+                    .onSuccess { _events.send(TripOverviewEvent.Message(R.string.overview_member_removed)) }
+                    .onFailure { error ->
+                        val message =
+                            if (error is MemberHasMoneyRecordsException) {
+                                R.string.overview_remove_member_has_records
+                            } else {
+                                R.string.overview_remove_member_error
+                            }
+                        _events.send(TripOverviewEvent.Message(message))
+                    }
             }
         }
 

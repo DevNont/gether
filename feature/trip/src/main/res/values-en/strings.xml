@@ -93,4 +93,11 @@
     <string name="overview_guest_cancel">Cancel</string>
     <string name="overview_guest_added">Member added</string>
     <string name="overview_guest_tag">(guest)</string>
+    <string name="overview_remove_member">Remove %1$s from the trip</string>
+    <string name="overview_remove_member_confirm_title">Remove %1$s from the trip?</string>
+    <string name="overview_remove_member_confirm_text">They will no longer see this trip. Only members with no bills or transfers can be removed.</string>
+    <string name="overview_remove_member_confirm">Remove</string>
+    <string name="overview_member_removed">Member removed</string>
+    <string name="overview_remove_member_error">Could not remove the member. Please try again.</string>
+    <string name="overview_remove_member_has_records">Cannot remove: this member still has bills or transfers</string>
 </resources>
