@@ -43,6 +43,26 @@
     <string name="expense_editor_save">บันทึกบิล</string>
     <string name="expense_editor_error">บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง</string>
 
+    <string name="expense_editor_slips">สลิป</string>
+    <string name="expense_editor_slip_add_camera">ถ่ายรูป</string>
+    <string name="expense_editor_slip_add_gallery">แกลเลอรี</string>
+    <string name="expense_editor_slip_hint">กดค้างที่รูปเพื่อลบ</string>
+    <string name="expense_editor_slip_thumbnail">สลิปที่แนบ</string>
+    <string name="expense_editor_slip_delete_title">ลบสลิปนี้?</string>
+    <string name="expense_editor_slip_delete_confirm">ลบ</string>
+    <string name="expense_editor_slip_delete_error">ลบสลิปไม่สำเร็จ ลองใหม่อีกครั้ง</string>
+    <string name="expense_editor_slip_limit">แนบสลิปได้สูงสุด %1$d รูป</string>
+    <string name="expense_editor_slip_read_error">อ่านรูปไม่สำเร็จ ลองใหม่อีกครั้ง</string>
+    <string name="expense_editor_slip_upload_error">อัปโหลดสลิปไม่สำเร็จ บิลถูกบันทึกแล้ว แตะที่รูปเพื่อลองใหม่</string>
+    <string name="expense_editor_slip_uploading">กำลังอัปโหลดสลิป…</string>
+    <string name="expense_editor_slip_failed">อัปโหลดไม่สำเร็จ แตะเพื่อลองใหม่</string>
+    <string name="expense_editor_camera_title">ถ่ายสลิป</string>
+    <string name="expense_editor_camera_shutter">ถ่ายภาพ</string>
+    <string name="expense_editor_camera_close">ปิดกล้อง</string>
+    <string name="expense_editor_camera_denied">ไม่ได้รับสิทธิ์ใช้กล้อง เลือกรูปจากแกลเลอรีแทนได้</string>
+    <string name="expense_editor_camera_settings">ตั้งค่า</string>
+    <string name="expense_editor_camera_error">เปิดกล้องไม่สำเร็จ</string>
+
     <string name="expense_detail_edit">แก้ไข</string>
     <string name="expense_detail_delete">ลบบิล</string>
     <string name="expense_detail_cancel">ยกเลิก</string>

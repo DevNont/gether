@@ -76,9 +76,12 @@ interface TripRepository {
 
 interface ExpenseRepository {
     fun observeExpenses(tripId: String): Flow<List<Expense>>
-    suspend fun upsert(tripId: String, expense: Expense): Result<Unit>
+    // คืน document id เพื่อให้ผู้เรียกแนบสลิปเข้าบิลใหม่ได้ทันทีหลังบันทึกสำเร็จ
+    // slipUrls ถูกข้ามในการเขียน — เป็นของ uploadSlip/removeSlip เท่านั้น
+    suspend fun upsert(tripId: String, expense: Expense): Result<String>
     suspend fun delete(tripId: String, expenseId: String): Result<Unit>
     suspend fun uploadSlip(tripId: String, expenseId: String, bytes: ByteArray): Result<String>
+    suspend fun removeSlip(tripId: String, expenseId: String, url: String): Result<Unit>
 }
 ```
 

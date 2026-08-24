@@ -62,4 +62,21 @@ interface TripRepository {
         tripId: String,
         member: Member,
     ): Result<Unit>
+
+    /**
+     * Owner-only (US-07). Deletes the member doc and, for account holders, drops
+     * their userId from memberIds so the trip leaves their list and rules lock them out.
+     * Fails with [MemberHasMoneyRecordsException] while any expense or settlement
+     * references the member — removing them would change everyone else's balance.
+     * The owner's own doc is never removable.
+     */
+    suspend fun removeMember(
+        tripId: String,
+        memberId: String,
+    ): Result<Unit>
 }
+
+/** Thrown by [TripRepository.removeMember] when the member still appears in a money record. */
+class MemberHasMoneyRecordsException(
+    val memberId: String,
+) : IllegalStateException("Member $memberId is referenced by an expense or settlement")

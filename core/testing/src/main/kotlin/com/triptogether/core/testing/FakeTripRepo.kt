@@ -9,11 +9,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 
-/** In-memory [TripRepository]: members come from the given state flow, writes succeed as no-ops. */
-class FakeTripRepo(private val members: MutableStateFlow<List<Member>>) : TripRepository {
+/**
+ * In-memory [TripRepository]: members come from the given state flow, writes succeed as no-ops.
+ * Pass [trip] when the caller waits on observeTrip — a null one never emits past filterNotNull.
+ * [removeMember] drops the member from the flow and records the id; set [failRemoveMember]
+ * to make it fail with that throwable instead.
+ */
+class FakeTripRepo(
+    private val members: MutableStateFlow<List<Member>>,
+    private val trip: Trip? = null,
+    var failRemoveMember: Throwable? = null,
+) : TripRepository {
+    val removedMemberIds = mutableListOf<String>()
+
     override fun observeTrips(userId: String): Flow<List<Trip>> = flowOf(emptyList())
 
-    override fun observeTrip(tripId: String): Flow<Trip?> = flowOf(null)
+    override fun observeTrip(tripId: String): Flow<Trip?> = flowOf(trip)
 
     override fun observeMembers(tripId: String): Flow<List<Member>> = members
 
@@ -55,4 +66,14 @@ class FakeTripRepo(private val members: MutableStateFlow<List<Member>>) : TripRe
         tripId: String,
         member: Member,
     ): Result<Unit> = Result.success(Unit)
+
+    override suspend fun removeMember(
+        tripId: String,
+        memberId: String,
+    ): Result<Unit> {
+        failRemoveMember?.let { return Result.failure(it) }
+        removedMemberIds += memberId
+        members.value = members.value.filterNot { it.id == memberId }
+        return Result.success(Unit)
+    }
 }

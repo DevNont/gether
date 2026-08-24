@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.triptogether.core.domain.model.Member
+import com.triptogether.core.domain.model.MemberRole
 import com.triptogether.core.domain.model.Trip
 import com.triptogether.core.ui.theme.TripTogetherTheme
 import kotlinx.datetime.Clock
@@ -104,6 +106,7 @@ fun TripOverviewScreen(
         onArchive = viewModel::archiveTrip,
         onCloseInvite = viewModel::closeInvite,
         onAddGuest = viewModel::addGuestMember,
+        onRemoveMember = viewModel::removeMember,
         onEditTrip = onEditTrip,
         onDeleteTrip = viewModel::deleteTrip,
         onShareInvite = { trip -> inviteTrip = trip },
@@ -136,6 +139,7 @@ private fun TripOverviewContent(
     onArchive: () -> Unit,
     onCloseInvite: () -> Unit,
     onAddGuest: (String) -> Unit,
+    onRemoveMember: (Member) -> Unit,
     onEditTrip: (String) -> Unit,
     onDeleteTrip: () -> Unit,
     onShareInvite: (Trip) -> Unit,
@@ -230,8 +234,10 @@ private fun TripOverviewContent(
                 )
                 MembersCard(
                     members = uiState.members,
+                    canRemove = uiState.isOwner,
                     onShareInvite = { onShareInvite(trip) },
                     onAddGuest = onAddGuest,
+                    onRemoveMember = onRemoveMember,
                 )
                 MoneySummaryCard(onClick = { onOpenSettlement(trip.id) })
                 NoteCard(
@@ -379,15 +385,19 @@ private fun CountdownText(
     )
 }
 
+/** [canRemove] is the owner flag: only the owner sees the remove button, and never on their own row. */
 @Composable
 private fun MembersCard(
     members: List<Member>,
+    canRemove: Boolean,
     onShareInvite: () -> Unit,
     onAddGuest: (String) -> Unit,
+    onRemoveMember: (Member) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showGuestDialog by rememberSaveable { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(true) }
+    var memberToRemove by remember { mutableStateOf<Member?>(null) }
     Card(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -413,20 +423,11 @@ private fun MembersCard(
             AnimatedVisibility(visible = expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     members.forEach { member ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            MemberAvatar(member = member)
-                            Text(text = member.displayName, style = MaterialTheme.typography.bodyMedium)
-                            if (member.isGuest) {
-                                Text(
-                                    text = stringResource(R.string.overview_guest_tag),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        MemberRow(
+                            member = member,
+                            showRemove = canRemove && member.role != MemberRole.OWNER,
+                            onRemove = { memberToRemove = member },
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -457,6 +458,76 @@ private fun MembersCard(
             onDismiss = { showGuestDialog = false },
         )
     }
+    memberToRemove?.let { member ->
+        RemoveMemberDialog(
+            member = member,
+            onConfirm = {
+                memberToRemove = null
+                onRemoveMember(member)
+            },
+            onDismiss = { memberToRemove = null },
+        )
+    }
+}
+
+@Composable
+private fun MemberRow(
+    member: Member,
+    showRemove: Boolean,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MemberAvatar(member = member)
+        Text(text = member.displayName, style = MaterialTheme.typography.bodyMedium)
+        if (member.isGuest) {
+            Text(
+                text = stringResource(R.string.overview_guest_tag),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (showRemove) {
+            Spacer(modifier = Modifier.weight(1f))
+            IconButton(onClick = onRemove) {
+                Icon(
+                    imageVector = Icons.Default.PersonRemove,
+                    contentDescription = stringResource(R.string.overview_remove_member, member.displayName),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoveMemberDialog(
+    member: Member,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.overview_remove_member_confirm_title, member.displayName)) },
+        text = { Text(stringResource(R.string.overview_remove_member_confirm_text)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = stringResource(R.string.overview_remove_member_confirm),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.overview_guest_cancel))
+            }
+        },
+    )
 }
 
 @Composable
@@ -577,7 +648,12 @@ private fun TripOverviewContentPreview() {
                             ownerId = "u1",
                             inviteCode = "482913",
                         ),
-                    members = listOf(Member(id = "m1", userId = "u1", displayName = "สมชาย")),
+                    members =
+                        listOf(
+                            Member(id = "m1", userId = "u1", displayName = "สมชาย", role = MemberRole.OWNER),
+                            Member(id = "m2", userId = "u2", displayName = "สมหญิง"),
+                            Member(id = "m3", userId = null, displayName = "น้องเกสต์"),
+                        ),
                     isOwner = true,
                 ),
             snackbarHostState = SnackbarHostState(),
@@ -586,6 +662,7 @@ private fun TripOverviewContentPreview() {
             onArchive = {},
             onCloseInvite = {},
             onAddGuest = {},
+            onRemoveMember = {},
             onEditTrip = {},
             onDeleteTrip = {},
             onShareInvite = {},

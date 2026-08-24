@@ -6,11 +6,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.storageMetadata
 import com.triptogether.core.data.awaitWrite
+import com.triptogether.core.data.dto.EXPENSE_UPSERT_FIELDS
 import com.triptogether.core.data.dto.ExpenseDto
 import com.triptogether.core.data.dto.ShareDto
 import com.triptogether.core.data.dto.toDomain
 import com.triptogether.core.data.dto.toDto
+import com.triptogether.core.data.util.slipObjectPath
 import com.triptogether.core.domain.model.Expense
 import com.triptogether.core.domain.model.Money
 import com.triptogether.core.domain.model.SplitMode
@@ -56,7 +59,7 @@ class FirestoreExpenseRepository
         override suspend fun upsert(
             tripId: String,
             expense: Expense,
-        ): Result<Unit> =
+        ): Result<String> =
             runCatching {
                 // Rule 2: the shares must sum to the bill total — reject before any write.
                 check(expense.isBalanced) {
@@ -74,9 +77,12 @@ class FirestoreExpenseRepository
                     } else {
                         mapOf(FIELD_UPDATED_AT to FieldValue.serverTimestamp())
                     }
-                ref.set(expense.toDto(), SetOptions.merge()).awaitWrite(networkMonitor)
+                // mergeFields, not merge(): slipUrls must survive a save untouched, or a
+                // save would wipe a slip this device (or another member) just attached.
+                ref.set(expense.toDto(), SetOptions.mergeFields(EXPENSE_UPSERT_FIELDS))
+                    .awaitWrite(networkMonitor)
                 ref.set(timestamps, SetOptions.merge()).awaitWrite(networkMonitor)
-                Unit
+                ref.id
             }
 
         /**
@@ -147,12 +153,37 @@ class FirestoreExpenseRepository
             bytes: ByteArray,
         ): Result<String> =
             runCatching {
+                // Storage has no offline queue, so fail fast instead of pinning the save
+                // spinner on a retry window. Same guard as updateOwnShare.
+                check(networkMonitor.isOnline.first()) { "offline" }
                 val ref = storage.reference.child("trips/$tripId/slips/$expenseId/${UUID.randomUUID()}.jpg")
-                ref.putBytes(bytes).await()
+                // putBytes defaults to application/octet-stream, which storage.rules rejects;
+                // only putFile infers a type, so the metadata has to be explicit here.
+                ref.putBytes(bytes, storageMetadata { contentType = "image/jpeg" }).await()
                 val url = ref.downloadUrl.await().toString()
                 expensesRef(tripId).document(expenseId)
-                    .update("slipUrls", FieldValue.arrayUnion(url)).await()
+                    .update(FIELD_SLIP_URLS, FieldValue.arrayUnion(url)).await()
                 url
+            }
+
+        override suspend fun removeSlip(
+            tripId: String,
+            expenseId: String,
+            url: String,
+        ): Result<Unit> =
+            runCatching {
+                // Firestore first: an orphaned blob is invisible, a slipUrls entry pointing at
+                // a deleted object is a broken thumbnail everywhere.
+                expensesRef(tripId).document(expenseId)
+                    .update(FIELD_SLIP_URLS, FieldValue.arrayRemove(url)).awaitWrite(networkMonitor)
+                // Best effort, and only online: offline the arrayRemove is queued by the
+                // Firestore cache but Storage has no such queue.
+                if (networkMonitor.isOnline.first()) {
+                    slipObjectPath(url)?.let { path ->
+                        runCatching { storage.reference.child(path).delete().await() }
+                    }
+                }
+                Unit
             }
 
         private fun expensesRef(tripId: String): CollectionReference =
@@ -166,5 +197,6 @@ class FirestoreExpenseRepository
             const val FIELD_UPDATED_AT = "updatedAt"
             const val FIELD_SHARES = "shares"
             const val FIELD_TOTAL_AMOUNT = "totalAmount"
+            const val FIELD_SLIP_URLS = "slipUrls"
         }
     }

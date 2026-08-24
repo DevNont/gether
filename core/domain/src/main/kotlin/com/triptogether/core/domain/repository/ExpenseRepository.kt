@@ -7,11 +7,19 @@ import kotlinx.coroutines.flow.Flow
 interface ExpenseRepository {
     fun observeExpenses(tripId: String): Flow<List<Expense>>
 
-    /** Rejects any expense whose shares do not sum to the total (see Expense.isBalanced). */
+    /**
+     * Creates or updates a bill and returns its document id, so the caller can attach slips
+     * to a brand-new bill the moment the save returns.
+     *
+     * [Expense.slipUrls] is ignored: the array is server-owned and only [uploadSlip] and
+     * [removeSlip] may change it, so a save can never clobber a slip another device just added.
+     *
+     * Rejects any expense whose shares do not sum to the total (see Expense.isBalanced).
+     */
     suspend fun upsert(
         tripId: String,
         expense: Expense,
-    ): Result<Unit>
+    ): Result<String>
 
     /**
      * ITEMIZED mode only: set just this member's own share and recompute the total
@@ -35,4 +43,15 @@ interface ExpenseRepository {
         expenseId: String,
         bytes: ByteArray,
     ): Result<String>
+
+    /**
+     * Detaches one slip from the bill. The URL leaves slipUrls first, then the Storage object
+     * is deleted best-effort: an orphaned blob costs a few KB and is invisible, whereas a
+     * slipUrls entry pointing at a deleted object is a broken thumbnail on every device.
+     */
+    suspend fun removeSlip(
+        tripId: String,
+        expenseId: String,
+        url: String,
+    ): Result<Unit>
 }

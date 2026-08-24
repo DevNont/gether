@@ -12,7 +12,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Firebase project = `triptogether-703c3` (Firestore asia-southeast1, rules/indexes deploy แล้ว; Auth = LINE `oidc.line` + Anonymous — ต้องตั้งค่า console ตาม `docs/09-line-login-setup.md`)
 
 **สิ่งที่ยังทำไม่ได้เพราะติด blocker ภายนอก:**
-- Storage bucket ยังไม่มี (ต้อง upgrade Blaze) → M3.4, M4.6, รูปปก, รูปโปรไฟล์, และ `storage.rules` ยังไม่ deploy
+- Storage bucket ยังไม่มี (ต้อง upgrade Blaze) → M3.4, รูปปก, รูปโปรไฟล์, และ `storage.rules` ยังไม่ deploy
+  M4.6 (ถ่าย/แนบสลิป) เขียนครบแล้วและ verify กฎ Storage บน emulator แล้ว แต่ยังไม่ได้ลองกับ bucket จริง
+  รันคู่กับ emulator ได้ด้วย `./gradlew :app:installDebug -PuseFirebaseEmulator=true` + `cd firebase && firebase emulators:start`
+  (ต้องรันบน Android emulator เพราะ host คือ `10.0.2.2`; firebase-tools ต้องใช้ JDK 21+ ส่วน Gradle ใช้ JDK 17)
 - Cloud Functions (`firebase/functions/`) เขียนเสร็จ tsc ผ่าน แต่ deploy ต้อง Blaze → FCM ฝั่ง client ยังไม่ต่อ
 - เทสต์บนเครื่องจริง/emulator ยังไม่เคยรัน: sign-in E2E, เกณฑ์ multi-device (M2.6/M3), Compose UI test (M4.8), สแกน QR ด้วยแอปธนาคาร 2 แอป (บังคับก่อน release), M7.5 baseline profile
 - `google-services.json` อยู่ที่ `app/` (gitignored) — CI ใช้ placeholder ที่สร้างใน workflow
@@ -63,6 +66,8 @@ Repository ทุก method คืน `Result<T>` ไม่ throw ข้าม l
 5. **ห้าม hardcode ข้อความ UI** — ใส่ `strings.xml` ทั้งหมด ภาษาหลักคือไทย มี `values-en/` ด้วย
 6. **ทุก use case ที่เกี่ยวกับเงินต้องมี unit test** — ดูเทสต์ตัวอย่างใน `core/domain/src/test/kotlin/com/triptogether/core/domain/`
 7. ห้าม commit `google-services.json` — ใส่ `.gitignore` ตั้งแต่ commit แรก
+8. **`Expense.slipUrls` เป็น array ฝั่ง server** — แก้ได้ผ่าน `uploadSlip`/`removeSlip` (arrayUnion/arrayRemove) เท่านั้น `upsert` ห้ามเขียนฟิลด์นี้ (ใช้ `SetOptions.mergeFields(EXPENSE_UPSERT_FIELDS)`) ไม่งั้นการบันทึกบิลจะลบสลิปที่เครื่องอื่นเพิ่งแนบ
+   เพิ่มฟิลด์ใหม่ใน `ExpenseDto` ต้องเพิ่มใน `EXPENSE_UPSERT_FIELDS` ด้วย — `ExpenseUpsertFieldsTest` กันไว้แล้ว
 
 ## สไตล์โค้ด
 

@@ -8,9 +8,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.triptogether.core.data.awaitWrite
+import com.triptogether.core.data.dto.ExpenseDto
 import com.triptogether.core.data.dto.MemberDto
 import com.triptogether.core.data.dto.ROLE_MEMBER
 import com.triptogether.core.data.dto.ROLE_OWNER
+import com.triptogether.core.data.dto.SettlementDto
 import com.triptogether.core.data.dto.TripDto
 import com.triptogether.core.data.dto.toDomain
 import com.triptogether.core.data.dto.toDto
@@ -19,6 +21,8 @@ import com.triptogether.core.domain.model.InvitePreview
 import com.triptogether.core.domain.model.Member
 import com.triptogether.core.domain.model.Trip
 import com.triptogether.core.domain.model.TripDraft
+import com.triptogether.core.domain.money.MemberRecords
+import com.triptogether.core.domain.repository.MemberHasMoneyRecordsException
 import com.triptogether.core.domain.repository.NetworkMonitor
 import com.triptogether.core.domain.repository.TripRepository
 import kotlinx.coroutines.channels.awaitClose
@@ -210,7 +214,7 @@ class FirestoreTripRepository
                     batch.delete(day.reference)
                     batch.commit().awaitWrite(networkMonitor)
                 }
-                for (collection in listOf(MEMBERS, "expenses", "settlements", "checklist", "polls", "meetups")) {
+                for (collection in listOf(MEMBERS, EXPENSES, SETTLEMENTS, "checklist", "polls", "meetups")) {
                     val docs = ref.collection(collection).get().await()
                     if (docs.isEmpty) continue
                     val batch = firestore.batch()
@@ -330,6 +334,50 @@ class FirestoreTripRepository
                 Unit
             }
 
+        override suspend fun removeMember(
+            tripId: String,
+            memberId: String,
+        ): Result<Unit> =
+            runCatching {
+                val tripRef = firestore.collection(TRIPS).document(tripId)
+                val memberRef = tripRef.collection(MEMBERS).document(memberId)
+                val member = memberRef.get().await()
+                check(member.exists()) { "Member not found" }
+                check(member.getString("role") != ROLE_OWNER) { "The owner cannot be removed" }
+
+                // US-07 guard. Rules cannot query other collections, so this check
+                // lives client-side; a bill saved on another device between this read
+                // and the commit is an accepted race.
+                val expenses =
+                    tripRef.collection(EXPENSES).get().await().documents.mapNotNull { doc ->
+                        doc.toObject(ExpenseDto::class.java)?.toDomain(doc.id)
+                    }
+                val settlements =
+                    tripRef.collection(SETTLEMENTS).get().await().documents.mapNotNull { doc ->
+                        doc.toObject(SettlementDto::class.java)?.toDomain(doc.id)
+                    }
+                if (MemberRecords.isReferenced(memberId, expenses, settlements)) {
+                    throw MemberHasMoneyRecordsException(memberId)
+                }
+
+                // Guests are not in memberIds (no userId), so only account holders
+                // need the array edit. Both writes go in one batch: a member doc
+                // without its memberIds entry would leave a ghost row.
+                val batch = firestore.batch()
+                member.getString("userId")?.let { userId ->
+                    batch.update(
+                        tripRef,
+                        FIELD_MEMBER_IDS,
+                        FieldValue.arrayRemove(userId),
+                        FIELD_UPDATED_AT,
+                        FieldValue.serverTimestamp(),
+                    )
+                }
+                batch.delete(memberRef)
+                batch.commit().awaitWrite(networkMonitor)
+                Unit
+            }
+
         /**
          * Picks a code not currently in use. The doc itself is written by the caller
          * inside the trip-create batch (rules verify ownership via getAfter), so the
@@ -349,6 +397,8 @@ class FirestoreTripRepository
             const val MEMBERS = "members"
             const val DAYS = "days"
             const val ACTIVITIES = "activities"
+            const val EXPENSES = "expenses"
+            const val SETTLEMENTS = "settlements"
             const val USERS = "users"
             const val INVITE_CODES = "inviteCodes"
             const val FIELD_MEMBER_IDS = "memberIds"

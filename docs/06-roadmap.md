@@ -41,9 +41,11 @@
 - [x] **M4.4** S09 โหมดใส่เอง + แถบ delta + ปุ่มเกลี่ยส่วนที่เหลือ + ปุ่มค่าบริการ
       *เสร็จเมื่อ:* กรอกยอดไม่ครบแล้วกดบันทึกไม่ได้ และแถบแดงบอกส่วนต่างถูกต้อง
 - [x] **M4.5** S09 โหมดตามสัดส่วน
-- [ ] **M4.6** ถ่าย/แนบสลิปด้วย CameraX + บีบอัดก่อนอัปโหลด *(ติด blocker: ยังไม่มี Storage bucket — ต้อง Blaze)*
+- [x] **M4.6** ถ่าย/แนบสลิปด้วย CameraX + บีบอัดก่อนอัปโหลด *(โค้ดครบ + unit test ผ่าน; ยังไม่ได้ลองบนเครื่องจริงกับ bucket จริง — ต้อง Blaze)*
+      *เสร็จเมื่อ:* ถ่ายสลิปในบิลใหม่แล้วกดบันทึก → object ขึ้น `trips/{tripId}/slips/{expenseId}/{uuid}.jpg` และ `slipUrls` มี URL ครบ
 - [x] **M4.7** S10 ExpenseDetail + SlipViewer แบบ zoom
 - [x] **M4.8** Compose UI test ครอบ flow บันทึกบิลแบบหารไม่เท่ากัน *(เขียนแล้ว — ยังไม่เคยรันบนเครื่อง/emulator)*
+- [x] **M4.9** แก้ `storage.rules`: `allow write` ครอบ delete ด้วย และตอน delete `request.resource` เป็น null ทำให้ `isImageUnder()` พัง → ลบไฟล์ไม่ได้เลย แยกเป็น `create, update` + `delete` แล้ว *(verify บน Storage emulator แล้ว — deploy จริงยังติด Blaze)*
 
 ## M5 — สรุปยอด
 

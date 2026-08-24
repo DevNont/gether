@@ -48,8 +48,17 @@ dependencies {
     implementation(libs.kotlinx.datetime)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
+    // rememberLauncherForActivityResult (camera permission + photo picker) and BackHandler.
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
+    // First consumer of the CameraX bundle — slip capture in the editor (M4.6).
+    implementation(libs.bundles.camerax)
 
     testImplementation(libs.junit5.api)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.turbine)
+    // core:testing is a JVM test-only module, so this does not widen the production classpath.
+    testImplementation(project(":core:testing"))
     testRuntimeOnly(libs.junit5.engine)
 
     androidTestImplementation(platform(libs.compose.bom))

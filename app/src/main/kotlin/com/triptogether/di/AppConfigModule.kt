@@ -2,6 +2,8 @@ package com.triptogether.di
 
 import android.content.Context
 import com.triptogether.R
+import com.triptogether.core.ui.image.AndroidSlipCompressor
+import com.triptogether.core.ui.image.SlipCompressor
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -20,4 +22,11 @@ object AppConfigModule {
     fun provideGoogleServerClientId(
         @ApplicationContext context: Context,
     ): String = context.getString(R.string.default_web_client_id)
+
+    /** Slip compression needs a Context; features get the interface so they stay testable. */
+    @Provides
+    @Singleton
+    fun provideSlipCompressor(
+        @ApplicationContext context: Context,
+    ): SlipCompressor = AndroidSlipCompressor(context)
 }
